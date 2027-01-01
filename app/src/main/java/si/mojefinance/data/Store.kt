@@ -96,6 +96,41 @@ object Store {
         get() = list("projects")
         set(v) = putList("projects", v)
 
+    // ---------- sličice in podkategorije ----------
+    private fun metaKey(income: Boolean) = if (income) "metaPri" else "metaOdh"
+
+    fun setCategoryMeta(income: Boolean, defs: List<CategoryDef>) {
+        val o = JSONObject()
+        defs.forEach { d -> o.put(d.name, JSONObject().put("e", d.emoji).put("s", JSONArray(d.subs))) }
+        putStr(metaKey(income), o.toString())
+    }
+
+    private fun meta(income: Boolean, name: String): JSONObject? =
+        JSONObject(str(metaKey(income)) ?: "{}").optJSONObject(name)
+
+    fun emojiFor(name: String, income: Boolean): String =
+        meta(income, name)?.optString("e")?.takeIf { it.isNotBlank() } ?: CategoryIcons.defaultFor(name)
+
+    fun label(name: String, income: Boolean): String = "${emojiFor(name, income)} $name"
+
+    fun subsFor(name: String, income: Boolean): List<String> {
+        val fromSheet = meta(income, name)?.optJSONArray("s")?.let { a -> (0 until a.length()).map { a.optString(it) } }
+            ?: emptyList()
+        val used = JSONObject(str("usedSubs") ?: "{}").optJSONArray(name)
+            ?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList()
+        return (fromSheet + used).filter { it.isNotBlank() }.distinctBy { it.lowercase() }
+    }
+
+    fun rememberSub(category: String, sub: String) = synchronized(lock) {
+        if (sub.isBlank() || category.isBlank()) return@synchronized
+        val o = JSONObject(str("usedSubs") ?: "{}")
+        val arr = o.optJSONArray(category) ?: JSONArray()
+        val existing = (0 until arr.length()).map { arr.optString(it).lowercase() }
+        if (sub.lowercase() !in existing) arr.put(sub.trim())
+        o.put(category, arr)
+        putStr("usedSubs", o.toString())
+    }
+
     // ---------- pravila trgovcev ----------
     /** trgovec (kot je zapisan) -> kategorija */
     var rules: Map<String, String>

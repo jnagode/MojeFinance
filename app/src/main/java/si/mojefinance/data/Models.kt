@@ -118,3 +118,56 @@ fun parseAmount(raw: String): Double? {
     }
     return s.toDoubleOrNull()
 }
+
+// ---------------- nastavitve, ki jih urejaš v aplikaciji ----------------
+
+data class CategoryDef(val name: String, val subs: List<String> = emptyList(), val emoji: String = "")
+
+data class ProjectDef(
+    val name: String,
+    val description: String = "",
+    val period: String = "",
+    val separate: Boolean = true,
+    val budget: Double? = null,
+)
+
+data class FixedDef(
+    val name: String,
+    val isIncome: Boolean,
+    val amount: Double,
+    val category: String,
+    val subcategory: String = "",
+    val day: Int = 1,
+    val payment: String = "",
+    val active: Boolean = true,
+    val from: String = "",
+    val to: String = "",
+    val note: String = "",
+) {
+    /** Ali vnos velja v danem mesecu (1–12). Od/Do sta imeni mesecev; Oktober–Junij gre čez novo leto. */
+    fun appliesIn(month: Int): Boolean {
+        val f = MONTHS.indexOfFirst { it.equals(from.trim(), true) } + 1
+        val t = MONTHS.indexOfFirst { it.equals(to.trim(), true) } + 1
+        return when {
+            f == 0 && t == 0 -> true
+            f == 0 -> month <= t
+            t == 0 -> month >= f
+            f <= t -> month in f..t
+            else -> month >= f || month <= t
+        }
+    }
+}
+
+data class RuleDef(val merchant: String, val category: String)
+
+data class SettingsData(
+    val expense: List<CategoryDef>,
+    val income: List<CategoryDef>,
+    val payments: List<String>,
+    val projects: List<ProjectDef>,
+    val fixed: List<FixedDef>,
+    val rules: List<RuleDef>,
+)
+
+fun splitSubs(s: String): List<String> =
+    s.split(',', ';').map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }

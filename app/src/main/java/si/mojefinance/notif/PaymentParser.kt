@@ -12,6 +12,7 @@ object PaymentParser {
     val SOURCES = mapOf(
         "com.google.android.apps.walletnfcrel" to "Google Wallet",
         "com.revolut.revolut" to "Revolut",
+        "si.nlbpay.slovenija" to "NLB Pay",
     )
 
     sealed class Result {
@@ -30,11 +31,18 @@ object PaymentParser {
         "prejel", "prejeli", "prejeto", "received", "top-up", "top up", "topped up", "napolnil", "polnitev",
         "refund", "vračilo", "povračilo", "dobili ste", "you got", "declined", "zavrnjen", "zavrnjeno",
         "failed", "neuspe", "cashback", "exchanged", "zamenjal", "obresti", "interest", "salary", "plača prejeta",
+        // obvestila o stanju in promocije
+        "is below", "is above", "je pod", "je nad", "add money", "dodaj denar", "low balance", "nizko stanje",
+        "months of free", "free trial", "brezplačn", "we value you", "offer", "ponudba", "reward", "nagrad",
+        "invite", "povabi", "limit", "reminder", "opomnik",
     )
+
+    /** Vrstice s stanjem računa ne vsebujejo zneska plačila. */
+    private val BALANCE_LINE = Regex("""(?i)^\W*(balance|stanje|razpoložljivo|available)\b.*$""", RegexOption.MULTILINE)
 
     private val GENERIC_TITLES = listOf(
         "google wallet", "google pay", "revolut", "plačilo", "payment", "nakup", "purchase", "transakcija",
-        "transaction", "kartica", "card",
+        "transaction", "kartica", "card", "nlb pay", "nlb",
     )
 
     private val MERCHANT_IN_TEXT = listOf(
@@ -46,9 +54,10 @@ object PaymentParser {
         val lower = all.lowercase()
         if (SKIP.any { lower.contains(it) }) return Result.Ignored("ni plačilo (prejet denar, vračilo ali zavrnjeno)")
 
+        val forAmount = all.replace(BALANCE_LINE, "")
         var amount: Double? = null
         for (p in AMOUNT_PATTERNS) {
-            val m = p.find(all) ?: continue
+            val m = p.find(forAmount) ?: continue
             amount = parseAmount(m.groupValues[1])
             if (amount != null) break
         }

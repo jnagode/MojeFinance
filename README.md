@@ -2,11 +2,12 @@
 
 Android aplikacija za hitro beleženje stroškov in prihodkov. Vsak vnos se sproti zapiše v tvojo tabelo **Moje Finance** na Google Drivu. Aplikacija zna sama prebrati tudi plačila iz obvestil Google Walleta in Revoluta.
 
-**Verzija 1.0 zna:**
+**Verzija 1.1 zna:**
 - prijavo z Googlom in samodejno ustvarjanje tabele »Moje Finance <leto>« v mapi »Moje Finance« na Drivu;
 - vnos odhodka ali prihodka (naslov, vrednost, kategorija, podkategorija, način plačila, datum, projekt, status, komentar);
-- branje plačil iz obvestil Google Walleta in Revoluta. Plačilo pri znanem trgovcu se shrani samo, za neznanega pa aplikacija vpraša po kategoriji in si odgovor zapomni;
-- samodejno dodajanje fiksnih mesečnih stroškov in prihodkov z lista »Fiksni«;
+- branje plačil iz obvestil Google Walleta, Revoluta in NLB Pay. Plačilo pri znanem trgovcu se shrani samo, za neznanega pa aplikacija vpraša po kategoriji in si odgovor zapomni;
+- samodejno dodajanje fiksnih mesečnih stroškov in prihodkov, tudi samo za izbrano obdobje (npr. Oktober–Junij);
+- urejanje kategorij (s sličicami in podkategorijami), načinov plačila, projektov, fiksnih vnosov in pravil trgovcev kar v aplikaciji;
 - delovanje brez povezave: vnosi počakajo na telefonu in se pošljejo, ko je spet internet;
 - novo datoteko ob novem letu, v katero prenese kategorije, fiksne stroške, pravila, cilje in projekte;
 - zaklepanje s prstnim odtisom ali PIN-om, zaščito pred posnetki zaslona in skrite zneske v obvestilih.

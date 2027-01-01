@@ -116,13 +116,33 @@ fun EntryScreen(onSave: (Entry) -> Unit) {
         Text("Kategorija", style = MaterialTheme.typography.labelLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             categories.forEach { c ->
-                FilterChip(selected = category == c, onClick = { category = c; error = null }, label = { Text(c) })
+                FilterChip(
+                    selected = category == c,
+                    onClick = { if (category != c) sub = ""; category = c; error = null },
+                    label = { Text(Store.label(c, isIncome)) },
+                )
+            }
+        }
+        val subSuggestions = remember(tick, category, isIncome) {
+            if (category.isBlank()) emptyList() else Store.subsFor(category, isIncome)
+        }
+        if (subSuggestions.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Text("Podkategorija", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                subSuggestions.forEach { s ->
+                    FilterChip(
+                        selected = sub.equals(s, ignoreCase = true),
+                        onClick = { sub = if (sub.equals(s, ignoreCase = true)) "" else s },
+                        label = { Text(s) },
+                    )
+                }
             }
         }
         OutlinedTextField(
             value = sub,
             onValueChange = { sub = it },
-            label = { Text("Podkategorija (neobvezno)") },
+            label = { Text(if (subSuggestions.isEmpty()) "Podkategorija (neobvezno)" else "Ali vpiši svojo podkategorijo") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -202,6 +222,7 @@ fun EntryScreen(onSave: (Entry) -> Unit) {
                     else -> null
                 }
                 if (error == null && value != null) {
+                    Store.rememberSub(category, sub.trim())
                     onSave(
                         Entry(
                             type = if (isIncome) EntryType.PRIHODEK else EntryType.ODHODEK,

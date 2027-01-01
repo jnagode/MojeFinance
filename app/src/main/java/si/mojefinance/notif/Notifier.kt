@@ -88,7 +88,7 @@ object Notifier {
         val b = NotificationCompat.Builder(ctx, CH_SAVED)
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle("Shranjeno: $merchant · ${formatEur(amount)}")
-            .setContentText("Kategorija: $category")
+            .setContentText("Kategorija: ${Store.label(category, false)}")
             .setContentIntent(openApp(ctx, MainActivity.TAB_ENTRY, 11))
             .setAutoCancel(true)
         post(ctx, ID_SAVED, b, "Plačilo shranjeno")

@@ -169,7 +169,7 @@ fun MainScaffold(a: MainActivity) {
     val tick by Store.changes.collectAsState()
     val queued = remember(tick) { Store.queue.size }
     val pending = remember(tick) { Store.pendingPayments.size }
-    var showCaptured by remember { mutableStateOf(false) }
+    var sub by remember { mutableStateOf<String?>(null) }
     val ctx = LocalContext.current
 
     val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -182,9 +182,16 @@ fun MainScaffold(a: MainActivity) {
         }
     }
 
-    if (showCaptured) {
-        CapturedScreen(onBack = { showCaptured = false })
-        return
+    when (sub) {
+        null -> {}
+        "captured" -> { CapturedScreen(onBack = { sub = null }); return }
+        "cat_odh" -> { CategoriesScreen(a, income = false, onBack = { sub = null }); return }
+        "cat_pri" -> { CategoriesScreen(a, income = true, onBack = { sub = null }); return }
+        "payments" -> { PaymentsScreen(a, onBack = { sub = null }); return }
+        "projects" -> { ProjectsScreen(a, onBack = { sub = null }); return }
+        "fixed" -> { FixedScreen(a, onBack = { sub = null }); return }
+        "rules" -> { RulesScreen(a, onBack = { sub = null }); return }
+        else -> sub = null
     }
 
     Scaffold(
@@ -259,7 +266,7 @@ fun MainScaffold(a: MainActivity) {
                 }
                 when (a.tab) {
                     MainActivity.TAB_PENDING -> PendingScreen(a)
-                    MainActivity.TAB_SETTINGS -> SettingsScreen(a, onOpenCaptured = { showCaptured = true })
+                    MainActivity.TAB_SETTINGS -> SettingsScreen(a, onOpen = { sub = it })
                     else -> EntryScreen(onSave = { a.save(it) })
                 }
             }

@@ -6,6 +6,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import org.json.JSONObject
 import si.mojefinance.notif.Notifier
 import java.time.LocalDate
 
@@ -19,11 +20,17 @@ object Repo {
     private const val LAST_ROW = 302
     private const val RULES_FIRST = 4
     private const val RULES_LAST = 503
+    private const val EXPENSE_RANGE = "Nastavitve!A4:C23"
+    private const val INCOME_RANGE = "Nastavitve!D4:F13"
+    private const val PAYMENTS_RANGE = "Nastavitve!G4:G8"
+    private const val RULES_RANGE = "Nastavitve!N4:O503"
+    private const val PROJECTS_RANGE = "Projekti!A5:E24"
+    private const val FIXED_RANGE = "Fiksni!A5:K34"
 
     /** Obsegi, ki se ob novem letu prenesejo iz lanske datoteke. */
     private val CARRY_OVER = listOf(
         "Nastavitve!A4:O503",
-        "Fiksni!A5:I34",
+        "Fiksni!A5:K34",
         "Načrt!B8:B27",
         "Načrt!B33:B42",
         "Načrt!A57:I64",
@@ -143,6 +150,7 @@ object Repo {
     private fun runSync(ctx: Context, api: GoogleApi, refresh: Boolean) {
         if (Store.accountEmail == null) Store.accountEmail = api.userEmail()
         val fileId = ensureYearFile(ctx, api)
+        ensureSchema(api, fileId)
         flushQueue(ctx, api, fileId)
         writeRules(api, fileId)
         val today = LocalDate.now().toEpochDay()
@@ -182,6 +190,7 @@ object Repo {
         val prev = previous ?: api.findSpreadsheet(fileName(year - 1), folder)
         if (prev != null) {
             try {
+                ensureSchema(api, prev)
                 val values = api.batchGet(prev, CARRY_OVER, render = "FORMULA")
                 val data = CARRY_OVER.zip(values).filter { it.second.length() > 0 }
                 if (data.isNotEmpty()) {
@@ -272,7 +281,7 @@ object Repo {
     private fun applyFixed(api: GoogleApi, fileId: String) {
         val today = LocalDate.now()
         val month = MONTHS[today.monthValue - 1]
-        val fixed = api.get(fileId, "Fiksni!A5:I34")
+        val fixed = api.get(fileId, FIXED_RANGE)
         if (fixed.length() == 0) return
         val monthData = api.batchGet(fileId, listOf("$month!A3:H302", "$month!I3:P302"))
         fun alreadyThere(rows: JSONArray, name: String): Boolean = (0 until rows.length()).any { i ->
@@ -288,6 +297,8 @@ object Repo {
             if (name.isEmpty() || amount <= 0 || !active) continue
             val day = (r.opt(5)?.toString()?.toDoubleOrNull()?.toInt() ?: 1).coerceIn(1, today.lengthOfMonth())
             if (today.dayOfMonth < day) continue
+            val period = FixedDef(name, false, amount, "", from = r.optString(8), to = r.optString(9))
+            if (!period.appliesIn(today.monthValue)) continue
             val isIncome = type.equals("Prihodek", ignoreCase = true)
             val rows = if (isIncome) monthData[1] else monthData[0]
             if (alreadyThere(rows, name)) continue
@@ -307,14 +318,22 @@ object Repo {
         val v = api.batchGet(
             fileId,
             listOf(
-                "Nastavitve!A4:A23", "Nastavitve!D4:D13", "Nastavitve!G4:G8",
+                EXPENSE_RANGE, INCOME_RANGE, PAYMENTS_RANGE,
                 "Nastavitve!N$RULES_FIRST:O$RULES_LAST", "Projekti!A5:A24",
             ),
         )
         fun col(a: JSONArray) = (0 until a.length()).mapNotNull { a.optJSONArray(it)?.optString(0)?.trim() }
             .filter { it.isNotEmpty() }
-        col(v[0]).takeIf { it.isNotEmpty() }?.let { Store.expenseCategories = it }
-        col(v[1]).takeIf { it.isNotEmpty() }?.let { Store.incomeCategories = it }
+        val exp = categories(v[0])
+        val inc = categories(v[1])
+        if (exp.isNotEmpty()) {
+            Store.expenseCategories = exp.map { it.name }
+            Store.setCategoryMeta(false, exp)
+        }
+        if (inc.isNotEmpty()) {
+            Store.incomeCategories = inc.map { it.name }
+            Store.setCategoryMeta(true, inc)
+        }
         col(v[2]).takeIf { it.isNotEmpty() }?.let { Store.paymentMethods = it }
         Store.projects = col(v[4])
         val sheetRules = mutableMapOf<String, String>()
@@ -325,5 +344,198 @@ object Repo {
             if (m.isNotEmpty() && c.isNotEmpty()) sheetRules[m] = c
         }
         Store.rules = sheetRules + Store.rulesToWrite
+    }
+
+    // ------------------------------------------------------------------
+    // Nadgradnja starejših tabel (v1.0 -> v1.1)
+    // ------------------------------------------------------------------
+
+    private val schemaChecked = mutableSetOf<String>()
+
+    /** Starejši tabeli doda stolpca Od/Do na listu Fiksni in stolpca Ikona na listu Nastavitve. */
+    private fun ensureSchema(api: GoogleApi, fileId: String) {
+        if (fileId in schemaChecked) return
+        val v = api.batchGet(fileId, listOf("Fiksni!I4", "Nastavitve!C3", "Nastavitve!F3"))
+        val hasPeriod = v[0].optJSONArray(0)?.optString(0).orEmpty().trim().equals("Od", true)
+        if (!hasPeriod) {
+            val ids = api.sheetIds(fileId)
+            val fixedId = ids["Fiksni"]
+            if (fixedId != null) {
+                val req = JSONArray()
+                req.put(JSONObject().put("insertDimension", JSONObject()
+                    .put("range", JSONObject().put("sheetId", fixedId).put("dimension", "COLUMNS")
+                        .put("startIndex", 8).put("endIndex", 10))
+                    .put("inheritFromBefore", true)))
+                req.put(JSONObject().put("setDataValidation", JSONObject()
+                    .put("range", JSONObject().put("sheetId", fixedId).put("startRowIndex", 4).put("endRowIndex", 34)
+                        .put("startColumnIndex", 8).put("endColumnIndex", 10))
+                    .put("rule", JSONObject()
+                        .put("condition", JSONObject().put("type", "ONE_OF_RANGE")
+                            .put("values", JSONArray().put(JSONObject().put("userEnteredValue", "=Nastavitve!\$L\$4:\$L\$15"))))
+                        .put("showCustomUi", true).put("strict", false))))
+                api.spreadsheetBatchUpdate(fileId, req)
+                api.update(fileId, "Fiksni!I4:J4", JSONArray().put(JSONArray().put("Od").put("Do")))
+            }
+        }
+        val data = mutableListOf<Pair<String, JSONArray>>()
+        if (v[1].length() == 0) data += "Nastavitve!C3" to JSONArray().put(JSONArray().put("Ikona"))
+        if (v[2].length() == 0) data += "Nastavitve!F3" to JSONArray().put(JSONArray().put("Ikona"))
+        api.batchUpdate(fileId, data, input = "RAW")
+        schemaChecked += fileId
+    }
+
+    private fun categories(a: JSONArray): List<CategoryDef> = (0 until a.length()).mapNotNull { i ->
+        val r = a.optJSONArray(i) ?: return@mapNotNull null
+        val name = r.optString(0).trim()
+        if (name.isEmpty()) null else CategoryDef(name, splitSubs(r.optString(1)), r.optString(2).trim())
+    }
+
+    // ------------------------------------------------------------------
+    // Urejanje nastavitev iz aplikacije
+    // ------------------------------------------------------------------
+
+    class OpResult<T>(val value: T?, val error: String?)
+
+    private suspend fun <T> op(ctx: Context, block: (GoogleApi, String) -> T): OpResult<T> =
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                val token = GoogleAuth.silentToken(ctx)
+                    ?: return@withLock OpResult<T>(null, "Potrebna je ponovna prijava z Googlom.")
+                try {
+                    val api = GoogleApi(token)
+                    val id = ensureYearFile(ctx, api)
+                    ensureSchema(api, id)
+                    OpResult(block(api, id), null)
+                } catch (e: ApiError) {
+                    if (e.code == 401) GoogleAuth.invalidate(ctx, token)
+                    OpResult<T>(null, if (e.code == 401) "Prijava je potekla. Poskusi znova." else e.message)
+                } catch (e: Exception) {
+                    val msg = when (e) {
+                        is java.net.UnknownHostException, is java.net.SocketTimeoutException,
+                        is java.net.ConnectException -> "Ni internetne povezave."
+                        else -> e.message ?: e.javaClass.simpleName
+                    }
+                    OpResult<T>(null, msg)
+                }
+            }
+        }
+
+    suspend fun loadSettings(ctx: Context): OpResult<SettingsData> = op(ctx) { api, id ->
+        val v = api.batchGet(id, listOf(EXPENSE_RANGE, INCOME_RANGE, PAYMENTS_RANGE, PROJECTS_RANGE, FIXED_RANGE, RULES_RANGE))
+        fun cell(r: JSONArray, i: Int) = r.opt(i)?.toString()?.trim().orEmpty()
+        val payments = (0 until v[2].length()).mapNotNull { v[2].optJSONArray(it)?.let { r -> cell(r, 0) } }
+            .filter { it.isNotEmpty() }
+        val projects = (0 until v[3].length()).mapNotNull { i ->
+            val r = v[3].optJSONArray(i) ?: return@mapNotNull null
+            val n = cell(r, 0)
+            if (n.isEmpty()) null else ProjectDef(
+                n, cell(r, 1), cell(r, 2), !cell(r, 3).equals("Ne", true), parseAmount(cell(r, 4)),
+            )
+        }
+        val fixed = (0 until v[4].length()).mapNotNull { i ->
+            val r = v[4].optJSONArray(i) ?: return@mapNotNull null
+            val n = cell(r, 0)
+            if (n.isEmpty()) null else FixedDef(
+                name = n,
+                isIncome = cell(r, 1).equals("Prihodek", true),
+                amount = parseAmount(cell(r, 2)) ?: 0.0,
+                category = cell(r, 3), subcategory = cell(r, 4),
+                day = cell(r, 5).toDoubleOrNull()?.toInt() ?: 1,
+                payment = cell(r, 6), active = cell(r, 7).equals("Da", true),
+                from = cell(r, 8), to = cell(r, 9), note = cell(r, 10),
+            )
+        }
+        val rules = (0 until v[5].length()).mapNotNull { i ->
+            val r = v[5].optJSONArray(i) ?: return@mapNotNull null
+            if (cell(r, 0).isEmpty()) null else RuleDef(cell(r, 0), cell(r, 1))
+        }
+        SettingsData(categories(v[0]), categories(v[1]), payments, projects, fixed, rules)
+    }
+
+    /** Zapiše blok fiksne velikosti; odvečne vrstice izprazni. */
+    private fun writeBlock(api: GoogleApi, id: String, range: String, rows: List<List<Any>>, size: Int, cols: Int) {
+        val arr = JSONArray()
+        for (i in 0 until size) {
+            val r = JSONArray()
+            val src = rows.getOrNull(i)
+            for (c in 0 until cols) r.put(src?.getOrNull(c) ?: "")
+            arr.put(r)
+        }
+        api.update(id, range, arr, input = "RAW")
+    }
+
+    /** Preimenovanje v obstoječih vnosih: (ime lista, stolpec od 0, prva vrstica od 0, zadnja vrstica). */
+    private data class Col(val sheet: String, val col: Int, val fromRow: Int, val toRow: Int)
+
+    private fun renameIn(api: GoogleApi, id: String, renames: Map<String, String>, cols: List<Col>) {
+        val real = renames.filter { (o, n) -> o.isNotBlank() && n.isNotBlank() && o != n }
+        if (real.isEmpty()) return
+        val ids = api.sheetIds(id)
+        val req = JSONArray()
+        for ((old, new) in real) for (c in cols) {
+            val sid = ids[c.sheet] ?: continue
+            req.put(JSONObject().put("findReplace", JSONObject()
+                .put("find", old).put("replacement", new)
+                .put("matchCase", true).put("matchEntireCell", true)
+                .put("range", JSONObject().put("sheetId", sid)
+                    .put("startRowIndex", c.fromRow).put("endRowIndex", c.toRow)
+                    .put("startColumnIndex", c.col).put("endColumnIndex", c.col + 1))))
+        }
+        api.spreadsheetBatchUpdate(id, req)
+    }
+
+    private fun monthCols(col: Int) = MONTHS.map { Col(it, col, FIRST_ROW - 1, LAST_ROW) }
+
+    suspend fun saveCategories(
+        ctx: Context, income: Boolean, list: List<CategoryDef>, renames: Map<String, String>,
+    ): OpResult<Unit> = op(ctx) { api, id ->
+        val max = if (income) 10 else 20
+        val rows = list.take(max).map { listOf(it.name, it.subs.joinToString(", "), it.emoji) }
+        writeBlock(api, id, if (income) INCOME_RANGE else EXPENSE_RANGE, rows, max, 3)
+        val cols = if (income) monthCols(11) + Col("Fiksni", 3, 4, 34)
+        else monthCols(3) + Col("Fiksni", 3, 4, 34) + Col("Nastavitve", 14, 3, RULES_LAST) + Col("Nastavitve", 1, 25, 26)
+        renameIn(api, id, renames, cols)
+        refreshLists(api, id)
+    }
+
+    suspend fun savePayments(ctx: Context, list: List<String>, renames: Map<String, String>): OpResult<Unit> =
+        op(ctx) { api, id ->
+            writeBlock(api, id, PAYMENTS_RANGE, list.take(5).map { listOf(it) }, 5, 1)
+            renameIn(api, id, renames, monthCols(5) + monthCols(13) + Col("Fiksni", 6, 4, 34))
+            refreshLists(api, id)
+        }
+
+    suspend fun saveProjects(ctx: Context, list: List<ProjectDef>, renames: Map<String, String>): OpResult<Unit> =
+        op(ctx) { api, id ->
+            val rows = list.take(20).map {
+                listOf<Any>(it.name, it.description, it.period, if (it.separate) "Da" else "Ne", it.budget ?: "")
+            }
+            writeBlock(api, id, PROJECTS_RANGE, rows, 20, 5)
+            renameIn(api, id, renames, monthCols(7))
+            refreshLists(api, id)
+        }
+
+    suspend fun saveFixed(ctx: Context, list: List<FixedDef>): OpResult<Unit> = op(ctx) { api, id ->
+        val rows = list.take(30).map {
+            listOf<Any>(
+                it.name, if (it.isIncome) "Prihodek" else "Odhodek", it.amount, it.category, it.subcategory,
+                it.day, it.payment, if (it.active) "Da" else "Ne", it.from, it.to, it.note,
+            )
+        }
+        writeBlock(api, id, FIXED_RANGE, rows, 30, 11)
+        Store.lastFixedCheck = -1
+        applyFixed(api, id)
+        flushQueue(ctx, api, id)
+        Store.lastFixedCheck = LocalDate.now().toEpochDay()
+    }
+
+    suspend fun saveRules(ctx: Context, list: List<RuleDef>): OpResult<Unit> = op(ctx) { api, id ->
+        val known = list.map { Store.normalizeMerchant(it.merchant) }.toSet()
+        val pending = Store.rulesToWrite.filterKeys { Store.normalizeMerchant(it) !in known }
+            .map { RuleDef(it.key, it.value) }
+        val rows = (list + pending).take(RULES_LAST - RULES_FIRST + 1).map { listOf(it.merchant, it.category) }
+        writeBlock(api, id, RULES_RANGE, rows, RULES_LAST - RULES_FIRST + 1, 2)
+        Store.rulesToWrite = emptyMap()
+        refreshLists(api, id)
     }
 }

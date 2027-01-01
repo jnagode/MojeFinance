@@ -102,7 +102,7 @@ fun ListenerCard(ctx: Context) {
             Text("Vklopi branje plačil", fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(4.dp))
             Text(
-                "Da aplikacija sama zazna plačila z Google Walletom ali Revolutom, ji dovoli »Dostop do obvestil«. " +
+                "Da aplikacija sama zazna plačila z Google Walletom, Revolutom ali NLB Pay, ji dovoli »Dostop do obvestil«. " +
                     "Če je stikalo sivo, najprej odpri »Podatki o aplikaciji« → meni ⋮ zgoraj desno → " +
                     "»Dovoli omejene nastavitve«, nato poskusi znova.",
                 style = MaterialTheme.typography.bodySmall,
@@ -146,7 +146,7 @@ fun PendingCard(a: MainActivity, p: PendingPayment) {
             Spacer(Modifier.height(6.dp))
             FlowRow2 {
                 categories.forEach { c ->
-                    FilterChip(selected = category == c, onClick = { category = c }, label = { Text(c) })
+                    FilterChip(selected = category == c, onClick = { category = c }, label = { Text(Store.label(c, false)) })
                 }
             }
             if (projects.isNotEmpty()) {
@@ -181,7 +181,7 @@ private fun PendingPayment.date() = java.time.LocalDate.ofEpochDay(dateEpochDay)
 // ---------------------------------------------------------------- nastavitve
 
 @Composable
-fun SettingsScreen(a: MainActivity, onOpenCaptured: () -> Unit) {
+fun SettingsScreen(a: MainActivity, onOpen: (String) -> Unit) {
     val tick by Store.changes.collectAsState()
     val ctx = LocalContext.current
     val enabled = remember(tick) { listenerEnabled(ctx) }
@@ -204,7 +204,7 @@ fun SettingsScreen(a: MainActivity, onOpenCaptured: () -> Unit) {
             OutlinedButton(onClick = { a.doSync(refresh = true, userInitiated = true) }) { Text("Osveži kategorije") }
         }
         Text(
-            "Kategorije, načine plačila in projekte urejaš v tabeli (lista Nastavitve in Projekti), nato tapni Osveži.",
+            "Če kaj spremeniš neposredno v tabeli, tapni Osveži.",
             style = MaterialTheme.typography.bodySmall,
         )
         Store.lastError?.let {
@@ -212,17 +212,32 @@ fun SettingsScreen(a: MainActivity, onOpenCaptured: () -> Unit) {
             Text("Zadnja napaka: $it", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
 
+        Section("Upravljanje")
+        Text(
+            "Vse spremembe se takoj zapišejo v tabelo. Pri preimenovanju se ime popravi tudi v že vpisanih vnosih tega leta.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Spacer(Modifier.height(6.dp))
+        FlowRow2 {
+            OutlinedButton(onClick = { onOpen("fixed") }) { Text("🔁 Fiksni stroški in prihodki") }
+            OutlinedButton(onClick = { onOpen("cat_odh") }) { Text("🏷️ Kategorije odhodkov") }
+            OutlinedButton(onClick = { onOpen("cat_pri") }) { Text("💰 Kategorije prihodkov") }
+            OutlinedButton(onClick = { onOpen("projects") }) { Text("🗂️ Projekti") }
+            OutlinedButton(onClick = { onOpen("payments") }) { Text("💳 Načini plačila") }
+            OutlinedButton(onClick = { onOpen("rules") }) { Text("🏪 Pravila trgovcev") }
+        }
+
         Section("Branje plačil iz obvestil")
         Text(if (enabled) "Vklopljeno ✓" else "Izklopljeno", color = if (enabled) Prihodek else Odhodek)
         if (!enabled) ListenerCard(ctx)
         SwitchRow("Znane trgovce shrani samodejno", Store.autoSaveKnown) { Store.autoSaveKnown = it }
         Text(
-            "Pravila trgovcev: ${Store.rules.size}. Urejaš jih v tabeli (Nastavitve, stolpca N in O).",
+            "Zapomnjenih trgovcev: ${Store.rules.size}. Urejaš jih pod Upravljanje → Pravila trgovcev.",
             style = MaterialTheme.typography.bodySmall,
         )
         Spacer(Modifier.height(8.dp))
         FlowRow2 {
-            OutlinedButton(onClick = onOpenCaptured) { Text("Zadnja ujeta obvestila") }
+            OutlinedButton(onClick = { onOpen("captured") }) { Text("Zadnja ujeta obvestila") }
             OutlinedButton(onClick = { openBatterySettings(ctx) }) { Text("Izjema za baterijo") }
         }
         Text(
@@ -264,7 +279,7 @@ fun SettingsScreen(a: MainActivity, onOpenCaptured: () -> Unit) {
 
         Section("Ostalo")
         TextButton(onClick = { confirmSignOut = true }) { Text("Odjava", color = MaterialTheme.colorScheme.error) }
-        Text("Moje Finance 1.0", style = MaterialTheme.typography.bodySmall)
+        Text("Moje Finance 1.1", style = MaterialTheme.typography.bodySmall)
         Spacer(Modifier.height(24.dp))
     }
 
@@ -377,7 +392,7 @@ fun CapturedScreen(onBack: () -> Unit) {
         LazyColumn(Modifier.padding(padding).padding(horizontal = 12.dp)) {
             item {
                 Text(
-                    "Tukaj je vidno, kaj je aplikacija prebrala iz obvestil Google Walleta in Revoluta. " +
+                    "Tukaj je vidno, kaj je aplikacija prebrala iz obvestil Google Walleta, Revoluta in NLB Pay. " +
                         "Če znesek ali trgovec ni pravilen, pošlji posnetek tega zaslona razvijalcu.",
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(vertical = 8.dp),

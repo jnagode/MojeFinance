@@ -142,6 +142,23 @@ class GoogleApi(private val token: String) {
         call("POST", "${sheetsUrl(id)}/values:batchUpdate", json(body))
     }
 
+    /** Imena listov -> njihovi notranji ID-ji (potrebni za vstavljanje stolpcev in zamenjave). */
+    fun sheetIds(id: String): Map<String, Int> {
+        val o = JSONObject(call("GET", "${sheetsUrl(id)}?fields=sheets.properties(sheetId,title)"))
+        val sheets = o.optJSONArray("sheets") ?: return emptyMap()
+        val m = mutableMapOf<String, Int>()
+        for (i in 0 until sheets.length()) {
+            val p = sheets.getJSONObject(i).getJSONObject("properties")
+            m[p.getString("title")] = p.getInt("sheetId")
+        }
+        return m
+    }
+
+    fun spreadsheetBatchUpdate(id: String, requests: JSONArray) {
+        if (requests.length() == 0) return
+        call("POST", "${sheetsUrl(id)}:batchUpdate", json(JSONObject().put("requests", requests)))
+    }
+
     fun batchClear(id: String, ranges: List<String>) {
         val body = JSONObject().put("ranges", JSONArray(ranges))
         call("POST", "${sheetsUrl(id)}/values:batchClear", json(body))
